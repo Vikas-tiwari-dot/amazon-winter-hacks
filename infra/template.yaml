@@ -1,0 +1,401 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  SARATHI on AWS: one EC2 instance (API + web in Docker) behind CloudFront (HTTPS), Amazon RDS PostgreSQL as the source of
+  truth, Secrets Manager + KMS, EventBridge Scheduler -> SQS (+DLQ) -> Lambda worker for proactive alerts, CloudWatch alarms.
+  Bedrock / Transcribe / Polly are called by the instance role (no keys). No account IDs, regions or secrets are hard-coded.
+  NOT yet deployed or validated by CloudFormation: see docs/AWS_DEPLOYMENT.md before use.
+
+Parameters:
+  ProjectName: { Type: String, Default: sarathi, AllowedPattern: '^[a-z][a-z0-9-]{2,20}$' }
+  VpcId: { Type: AWS::EC2::VPC::Id, Description: VPC for the instance and database (the default VPC is fine for a demo) }
+  SubnetIds: { Type: List<AWS::EC2::Subnet::Id>, Description: At least two subnets in different AZs; the first (must auto-assign public IPs) hosts the instance }
+  InstanceType: { Type: String, Default: t4g.small }
+  ImageSsmParameter: { Type: 'AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>', Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64, Description: Use the x86_64 parameter if InstanceType is not Graviton }
+  DbInstanceClass: { Type: String, Default: db.t4g.micro }
+  DbAllocatedStorageGb: { Type: Number, Default: 20, MinValue: 20, MaxValue: 200 }
+  DbDeletionProtection: { Type: String, Default: 'true', AllowedValues: ['true', 'false'] }
+  RepoUrl: { Type: String, Default: '', Description: Git URL of the application repository to deploy (empty = do not deploy automatically) }
+  RepoRef: { Type: String, Default: main }
+  BedrockModelId: { Type: String, Description: Model id or inference-profile id the app will call (list with `aws bedrock list-inference-profiles`) }
+  BedrockResourceArns: { Type: CommaDelimitedList, Description: Exact ARNs the instance may invoke (the inference profile AND the foundation model ARNs it routes to) }
+  EnableCloudFront: { Type: String, Default: 'true', AllowedValues: ['true', 'false'] }
+  CloudFrontPrefixListId: { Type: String, Default: '', Description: 'Managed prefix list com.amazonaws.global.cloudfront.origin-facing in your region (required when EnableCloudFront=true)' }
+  ApiBaseUrl: { Type: String, Default: '', Description: Public https URL of the API when EnableCloudFront=false }
+  CorsOrigins: { Type: String, Default: 'https://localhost', Description: 'Only needed if a separate client origin calls the API (same-origin through CloudFront needs no CORS)' }
+  AlarmEmail: { Type: String, Default: '' }
+  LogRetentionDays: { Type: Number, Default: 30 }
+
+Conditions:
+  UseCloudFront: !Equals [!Ref EnableCloudFront, 'true']
+  HasAlarmEmail: !Not [!Equals [!Ref AlarmEmail, '']]
+  HasRepo: !Not [!Equals [!Ref RepoUrl, '']]
+  DbProtected: !Equals [!Ref DbDeletionProtection, 'true']
+
+Resources:
+  # ------------------------------------------------------------------ encryption & secrets
+  DataKey:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: !Sub '${ProjectName} secrets and database encryption'
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AccountAdministration # standard root statement: lets IAM policies govern the key; no principal outside the account
+            Effect: Allow
+            Principal: { AWS: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:root' }
+            Action: 'kms:*'
+            Resource: '*'
+  DataKeyAlias:
+    Type: AWS::KMS::Alias
+    Properties: { AliasName: !Sub 'alias/${ProjectName}-data', TargetKeyId: !Ref DataKey }
+
+  DbSecret:
+    Type: AWS::SecretsManager::Secret
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: RDS master credentials (generated)
+      KmsKeyId: !Ref DataKey
+      GenerateSecretString: { SecretStringTemplate: '{"username":"sarathi"}', GenerateStringKey: password, PasswordLength: 32, ExcludePunctuation: true }
+  JwtAccessSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties: { KmsKeyId: !Ref DataKey, GenerateSecretString: { PasswordLength: 64, ExcludePunctuation: true } }
+  JwtRefreshSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties: { KmsKeyId: !Ref DataKey, GenerateSecretString: { PasswordLength: 64, ExcludePunctuation: true } }
+  ApprovalHmacSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties: { KmsKeyId: !Ref DataKey, GenerateSecretString: { PasswordLength: 64, ExcludePunctuation: true } }
+  AuditHmacSecret: # losing this makes the existing audit chain unverifiable, so it is retained even if the stack is deleted
+    Type: AWS::SecretsManager::Secret
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties: { KmsKeyId: !Ref DataKey, GenerateSecretString: { PasswordLength: 64, ExcludePunctuation: true } }
+  InternalJobSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties: { KmsKeyId: !Ref DataKey, GenerateSecretString: { PasswordLength: 64, ExcludePunctuation: true } }
+
+  # ------------------------------------------------------------------ network
+  AppSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: SARATHI app instance (HTTP only from CloudFront; no SSH, use Session Manager)
+      VpcId: !Ref VpcId
+  AppIngressFromCloudFront:
+    Type: AWS::EC2::SecurityGroupIngress
+    Condition: UseCloudFront
+    Properties: { GroupId: !Ref AppSecurityGroup, IpProtocol: tcp, FromPort: 80, ToPort: 80, SourcePrefixListId: !Ref CloudFrontPrefixListId, Description: CloudFront origin-facing only }
+  DbSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: SARATHI database (PostgreSQL from the app instance only)
+      VpcId: !Ref VpcId
+      SecurityGroupIngress: [{ IpProtocol: tcp, FromPort: 5432, ToPort: 5432, SourceSecurityGroupId: !Ref AppSecurityGroup, Description: app instance }]
+
+  # ------------------------------------------------------------------ database (source of truth)
+  DbSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties: { DBSubnetGroupDescription: !Sub '${ProjectName} database subnets', SubnetIds: !Ref SubnetIds }
+  Database:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      Engine: postgres
+      EngineVersion: '16'
+      DBInstanceClass: !Ref DbInstanceClass
+      AllocatedStorage: !Ref DbAllocatedStorageGb
+      StorageType: gp3
+      StorageEncrypted: true
+      KmsKeyId: !Ref DataKey
+      DBName: sarathi
+      MasterUsername: sarathi
+      MasterUserPassword: !Sub '{{resolve:secretsmanager:${DbSecret}:SecretString:password}}'
+      DBSubnetGroupName: !Ref DbSubnetGroup
+      VPCSecurityGroups: [!Ref DbSecurityGroup]
+      PubliclyAccessible: false
+      BackupRetentionPeriod: 7
+      DeletionProtection: !If [DbProtected, true, false]
+      AutoMinorVersionUpgrade: true
+      CopyTagsToSnapshot: true
+
+  # ------------------------------------------------------------------ instance (API + web)
+  AppLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: { RetentionInDays: !Ref LogRetentionDays }
+  AppRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument: { Version: '2012-10-17', Statement: [{ Effect: Allow, Principal: { Service: ec2.amazonaws.com }, Action: 'sts:AssumeRole' }] }
+      ManagedPolicyArns: [!Sub 'arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore']
+      Policies:
+        - PolicyName: sarathi-app
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: ReadOwnSecrets
+                Effect: Allow
+                Action: 'secretsmanager:GetSecretValue'
+                Resource: [!Ref DbSecret, !Ref JwtAccessSecret, !Ref JwtRefreshSecret, !Ref ApprovalHmacSecret, !Ref AuditHmacSecret, !Ref InternalJobSecret]
+              - Sid: DecryptSecretsViaSecretsManagerOnly
+                Effect: Allow
+                Action: 'kms:Decrypt'
+                Resource: !GetAtt DataKey.Arn
+                Condition: { StringEquals: { 'kms:ViaService': !Sub 'secretsmanager.${AWS::Region}.amazonaws.com' } }
+              - Sid: InvokeOnlyTheConfiguredModel
+                Effect: Allow
+                Action: ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream']
+                Resource: !Ref BedrockResourceArns
+              - Sid: SpeechToText # this action does not support resource-level permissions
+                Effect: Allow
+                Action: 'transcribe:StartStreamTranscription'
+                Resource: '*'
+              - Sid: TextToSpeech # SynthesizeSpeech only supports lexicon resources, none are used
+                Effect: Allow
+                Action: 'polly:SynthesizeSpeech'
+                Resource: '*'
+              - Sid: EnqueueJobs
+                Effect: Allow
+                Action: 'sqs:SendMessage'
+                Resource: !GetAtt JobsQueue.Arn
+              - Sid: WriteOwnLogs
+                Effect: Allow
+                Action: ['logs:CreateLogStream', 'logs:PutLogEvents']
+                Resource: !Sub '${AppLogGroup.Arn}:*'
+  AppInstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties: { Roles: [!Ref AppRole] }
+  AppInstance:
+    Type: AWS::EC2::Instance
+    DependsOn: Database
+    Properties:
+      InstanceType: !Ref InstanceType
+      ImageId: !Ref ImageSsmParameter
+      IamInstanceProfile: !Ref AppInstanceProfile
+      MetadataOptions: { HttpTokens: required, HttpEndpoint: enabled, HttpPutResponseHopLimit: 2 } # IMDSv2 only; hop limit 2 lets the Docker containers read the instance role
+      BlockDeviceMappings: [{ DeviceName: /dev/xvda, Ebs: { VolumeSize: 30, VolumeType: gp3, Encrypted: true, KmsKeyId: !Ref DataKey } }]
+      NetworkInterfaces: [{ DeviceIndex: '0', AssociatePublicIpAddress: true, SubnetId: !Select [0, !Ref SubnetIds], GroupSet: [!Ref AppSecurityGroup] }]
+      Tags: [{ Key: Name, Value: !Sub '${ProjectName}-app' }]
+      UserData:
+        Fn::Base64: !Sub
+          - |
+            #!/bin/bash
+            set -euo pipefail
+            exec > >(tee /var/log/sarathi-bootstrap.log) 2>&1
+            dnf install -y docker git jq
+            systemctl enable --now docker
+            mkdir -p /usr/local/lib/docker/cli-plugins /opt/sarathi
+            curl -fsSL "https://github.com/docker/compose/releases/download/v2.29.7/docker-compose-linux-$(uname -m)" -o /usr/local/lib/docker/cli-plugins/docker-compose
+            chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
+            get() { aws secretsmanager get-secret-value --region ${AWS::Region} --secret-id "$1" --query SecretString --output text; }
+            DB_PASSWORD="$(get ${DbSecret} | jq -r .password)"
+            umask 077
+            cat > /opt/sarathi/.env <<ENV
+            NODE_ENV=production
+            PORT=4000
+            DATABASE_URL=postgresql://sarathi:${!DB_PASSWORD}@${DbHost}:5432/sarathi?schema=public
+            JWT_ACCESS_SECRET=$(get ${JwtAccessSecret})
+            JWT_REFRESH_SECRET=$(get ${JwtRefreshSecret})
+            APPROVAL_HMAC_SECRET=$(get ${ApprovalHmacSecret})
+            AUDIT_HMAC_SECRET=$(get ${AuditHmacSecret})
+            INTERNAL_JOB_SECRET=$(get ${InternalJobSecret})
+            CORS_ORIGINS=${CorsOrigins}
+            INTEGRATION_MODE=AWS
+            AWS_REGION=${AWS::Region}
+            BEDROCK_MODEL_ID=${BedrockModelId}
+            SQS_QUEUE_URL=${JobsQueue}
+            AUDIT_CHAIN_MODE=log
+            IDEMPOTENCY_MODE=log
+            APPROVAL_HASH_MODE=log
+            RBAC_MODE=enforce
+            ENV
+            echo "AWS_REGION=${AWS::Region}" > /opt/sarathi/compose.env
+            echo "APP_LOG_GROUP=${AppLogGroup}" >> /opt/sarathi/compose.env
+            ${DeployCommands}
+          - DbHost: !GetAtt Database.Endpoint.Address
+            DeployCommands: !If
+              - HasRepo
+              - !Sub |
+                git clone --depth 1 --branch ${RepoRef} ${RepoUrl} /opt/sarathi/app
+                cd /opt/sarathi/app
+                docker compose --env-file /opt/sarathi/compose.env -f infra/docker-compose.aws.yml up -d --build
+              - 'echo "RepoUrl not set: the instance is ready, deploy manually (docs/AWS_DEPLOYMENT.md)."'
+
+  # ------------------------------------------------------------------ HTTPS front door
+  NoCachePolicy:
+    Type: AWS::CloudFront::CachePolicy
+    Condition: UseCloudFront
+    Properties:
+      CachePolicyConfig:
+        Name: !Sub '${ProjectName}-no-cache'
+        MinTTL: 0
+        DefaultTTL: 0
+        MaxTTL: 0
+        ParametersInCacheKeyAndForwardedToOrigin: { EnableAcceptEncodingGzip: false, EnableAcceptEncodingBrotli: false, HeadersConfig: { HeaderBehavior: none }, CookiesConfig: { CookieBehavior: none }, QueryStringsConfig: { QueryStringBehavior: none } }
+  ForwardAllRequestPolicy:
+    Type: AWS::CloudFront::OriginRequestPolicy
+    Condition: UseCloudFront
+    Properties:
+      OriginRequestPolicyConfig:
+        Name: !Sub '${ProjectName}-forward-all'
+        HeadersConfig: { HeaderBehavior: allViewer }
+        CookiesConfig: { CookieBehavior: all }
+        QueryStringsConfig: { QueryStringBehavior: all }
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    Condition: UseCloudFront
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        HttpVersion: http2
+        Comment: !Sub '${ProjectName} app + API (HTTPS)'
+        Origins:
+          - Id: app
+            DomainName: !GetAtt AppInstance.PublicDnsName
+            CustomOriginConfig: { OriginProtocolPolicy: http-only, HTTPPort: 80, OriginReadTimeout: 60 }
+        DefaultCacheBehavior:
+          TargetOriginId: app
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]
+          Compress: true
+          CachePolicyId: !Ref NoCachePolicy
+          OriginRequestPolicyId: !Ref ForwardAllRequestPolicy
+
+  # ------------------------------------------------------------------ proactive jobs: EventBridge Scheduler -> SQS -> Lambda -> API
+  JobsDeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties: { MessageRetentionPeriod: 1209600, SqsManagedSseEnabled: true }
+  JobsQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      VisibilityTimeout: 180
+      SqsManagedSseEnabled: true
+      RedrivePolicy: { deadLetterTargetArn: !GetAtt JobsDeadLetterQueue.Arn, maxReceiveCount: 5 }
+  SchedulerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument: { Version: '2012-10-17', Statement: [{ Effect: Allow, Principal: { Service: scheduler.amazonaws.com }, Action: 'sts:AssumeRole', Condition: { StringEquals: { 'aws:SourceAccount': !Ref 'AWS::AccountId' } } }] }
+      Policies: [{ PolicyName: send-jobs, PolicyDocument: { Version: '2012-10-17', Statement: [{ Effect: Allow, Action: 'sqs:SendMessage', Resource: !GetAtt JobsQueue.Arn }] } }]
+  HourlySchedule:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Description: 'Hourly alert/summary tick. Idempotent: the API runs each hour once'
+      State: ENABLED
+      ScheduleExpression: 'cron(0 * * * ? *)'
+      FlexibleTimeWindow: { Mode: 'OFF' }
+      Target:
+        Arn: !GetAtt JobsQueue.Arn
+        RoleArn: !GetAtt SchedulerRole.Arn
+        Input: '{"type":"tick","scheduledFor":"<aws.scheduler.scheduled-time>"}'
+  WorkerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambda/
+      Handler: worker.handler
+      Runtime: nodejs22.x
+      Architectures: [arm64]
+      MemorySize: 128
+      Timeout: 30
+      ReservedConcurrentExecutions: 2
+      Environment:
+        Variables:
+          API_BASE_URL: !If [UseCloudFront, !Sub 'https://${Distribution.DomainName}', !Ref ApiBaseUrl]
+          JOB_SECRET_ARN: !Ref InternalJobSecret
+      Policies:
+        - Statement:
+            - { Effect: Allow, Action: 'secretsmanager:GetSecretValue', Resource: !Ref InternalJobSecret }
+            - { Effect: Allow, Action: 'kms:Decrypt', Resource: !GetAtt DataKey.Arn, Condition: { StringEquals: { 'kms:ViaService': !Sub 'secretsmanager.${AWS::Region}.amazonaws.com' } } }
+      Events:
+        Jobs:
+          Type: SQS
+          Properties: { Queue: !GetAtt JobsQueue.Arn, BatchSize: 5, FunctionResponseTypes: [ReportBatchItemFailures] }
+
+  # ------------------------------------------------------------------ monitoring
+  AlarmTopic:
+    Type: AWS::SNS::Topic
+  AlarmSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlarmEmail
+    Properties: { TopicArn: !Ref AlarmTopic, Protocol: email, Endpoint: !Ref AlarmEmail }
+  DlqNotEmptyAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: A scheduled job failed 5 times and is in the dead-letter queue
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions: [{ Name: QueueName, Value: !GetAtt JobsDeadLetterQueue.QueueName }]
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+  WorkerErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: The job worker Lambda is failing
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions: [{ Name: FunctionName, Value: !Ref WorkerFunction }]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+  InstanceStatusAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: The app instance failed its status checks
+      Namespace: AWS/EC2
+      MetricName: StatusCheckFailed
+      Dimensions: [{ Name: InstanceId, Value: !Ref AppInstance }]
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 3
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: breaching
+      AlarmActions: [!Ref AlarmTopic]
+  DbCpuAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Database CPU above 80% for 15 minutes
+      Namespace: AWS/RDS
+      MetricName: CPUUtilization
+      Dimensions: [{ Name: DBInstanceIdentifier, Value: !Ref Database }]
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 3
+      Threshold: 80
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+  DbStorageAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Database free storage below 2 GB
+      Namespace: AWS/RDS
+      MetricName: FreeStorageSpace
+      Dimensions: [{ Name: DBInstanceIdentifier, Value: !Ref Database }]
+      Statistic: Minimum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 2147483648
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+
+Outputs:
+  PublicUrl: { Condition: UseCloudFront, Description: HTTPS address of the app (voice needs HTTPS), Value: !Sub 'https://${Distribution.DomainName}' }
+  InstanceId: { Description: Connect with `aws ssm start-session --target <id>` (no SSH port is open), Value: !Ref AppInstance }
+  DatabaseEndpoint: { Value: !GetAtt Database.Endpoint.Address }
+  JobsQueueUrl: { Value: !Ref JobsQueue }
+  DeadLetterQueueUrl: { Value: !Ref JobsDeadLetterQueue }
+  AuditHmacSecretArn: { Description: BACK THIS UP and keep it even after the stack is deleted, Value: !Ref AuditHmacSecret }
+  AlarmTopicArn: { Value: !Ref AlarmTopic }
+  AppLogGroupName: { Value: !Ref AppLogGroup }

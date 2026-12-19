@@ -1,0 +1,46 @@
+export default {
+  hero: { a: 'Namaste,', accent: 'Bolo', b: 'aur hisaab ho jaye', quick: 'Quick actions', history: 'Recent activity', seeAll: 'See all' },
+  app: { name: 'SARATHI Voice', tagline: 'Bolo, aur hisaab ho jaye.' },
+  nav: { dashboard: 'Home', voice: 'Bolo', sales: 'Sale', expenses: 'Kharcha', udhaar: 'Udhaar', inventory: 'Stock', reports: 'Reports', customers: 'Customers', settings: 'Settings', more: 'Aur' },
+  common: {
+    save: 'Save karein', cancel: 'Cancel', confirm: 'Confirm', delete: 'Delete', edit: 'Badlein', add: 'Jodein', search: 'Khojein', retry: 'Dobara try karein',
+    loading: 'Load ho raha hai…', close: 'Band karein', yes: 'Haan', no: 'Nahi', next: 'Aage', back: 'Peeche', skip: 'Baad mein', done: 'Ho gaya', logout: 'Logout',
+    demo: 'Demo data', all: 'Sab', date: 'Tareekh', amount: 'Rakam', note: 'Note', name: 'Naam', phone: 'Phone', export: 'Export', share: 'Share', copy: 'Copy', copied: 'Copy ho gaya',
+    undo: 'Undo', archive: 'Archive', status: 'Status', optional: 'zaroori nahi', noResults: 'Kuch nahi mila.',
+  },
+  dash: {
+    todaySales: 'Aaj ki sale', todayExpenses: 'Aaj ka kharcha', estProfit: 'Estimated profit', outstanding: 'Kul udhaar baaki', repayments: 'Aaj wapas aaye',
+    txCount: 'Aaj ke transactions', items: 'Stock items', lowStock: 'Kam stock', chart: 'Sale vs kharcha', recent: 'Haal ke transactions', topCustomers: 'Sabse zyada udhaar',
+    overdue: 'Late udhaar', speak: 'Aaj ka hisaab sunao', bolo: 'Bolo', emptyTitle: 'Abhi koi record nahi',
+    emptyBody: 'Mic dabayein aur bolein: "Aaj 500 rupaye ki sale hui".', profitNote: 'Recorded sale aur kharche se estimated. Exact accounting profit nahi.',
+  },
+  voice: {
+    title: 'Voice assistant', tapToSpeak: 'Dabayein aur bolein', listening: 'Sun raha hoon…', processing: 'Samajh raha hoon…', executing: 'Save ho raha hai…',
+    states: { idle: 'Taiyaar', listening: 'Sun raha hoon', processing: 'Samajh raha hoon', awaiting_confirmation: 'Aapke confirm ka intezaar', executing: 'Action ho raha hai', completed: 'Ho gaya', error: 'Error' },
+    greeting: 'Haan ji, bataiye kya karna hai?', typeInstead: 'Likh kar batayein', typePlaceholder: 'jaise: Ramesh ko 500 rupaye udhaar diya', send: 'Bhejein',
+    transcript: 'Maine ye suna', editTranscript: 'Badal kar dobara bhejein', confirmQ: 'Kripya confirm karein', confirmBtn: 'Confirm', cancelBtn: 'Cancel', editBtn: 'Badlein',
+    typeAmountAgain: 'Badi rakam: confirm ke liye amount dobara likhein', duplicateWarn: 'Ye action abhi 1 minute pehle ho chuka hai.', doItAnyway: 'Phir bhi karein',
+    expiresIn: 'Expire hoga', expired: 'Ye action expire ho gaya. Dobara bolein.', repeat: 'Pichla jawab dobara', mute: 'Awaaz band', unmute: 'Awaaz chalu', help: 'Example commands',
+    speed: 'Bolne ki speed', language: 'Bhasha', history: 'Baatcheet', handsFree: 'Hands-free mode', handsFreeHint: '"bas" bolne tak sunta rahega.',
+    unsupported: 'Is browser me bolkar input nahi chalta. Neeche likh kar batayein.',
+    micDenied: 'Microphone ki permission nahi mili. Browser settings me allow karein ya likh kar batayein.', noSpeech: 'Kuch sunai nahi diya. Dobara try karein.',
+    offlineDraft: 'Internet nahi hai. Draft me save hua — abhi kuch record nahi hua.', drafts: 'Saved drafts (abhi record nahi hue)', sendDraft: 'Ab bhejein', discard: 'Hatayein',
+    chooseCustomer: 'Customer chuniye', createNew: 'Naya banayein', failedTwice: 'Dikkat ho rahi hai? Likh kar batayein.',
+  },
+  settings: { title: 'Settings' },
+  advisor: {
+    title: 'AI Salahkaar', subtitle: 'Apne business ke baare mein poochiye. Jawab sirf aapke asli records se aata hai.', placeholder: 'Jaise: Aaj kitni sale hui?',
+    ask: 'Poochein', asking: 'Dekh raha hoon…', suggestions: 'Aap ye pooch sakte hain', verified: 'Aapke records se verify hua', asOf: 'Kab ka data', rows: 'records', tool: 'Jaanch',
+    speak: 'Sunayein', mic: 'Bolkar poochein', listening: 'Sun raha hoon…', empty: 'Sale, kharcha, udhaar ya stock ke baare mein poochiye.', errorTitle: 'Jawab nahi mil paya', readOnly: 'Ye salahkaar sirf padhta hai: kuch bhi save ya badalta nahi.', notGrounded: 'Is jawab ke kuch numbers verify nahi ho paye.',
+  },
+  notifications: {
+    title: 'Alerts', subtitle: 'Kam stock, overdue udhaar, badhta kharcha aur roz ka hisaab.', empty: 'Abhi koi alert nahi hai.', markAll: 'Sab padha hua karein', runChecks: 'Abhi jaanch chalayein', running: 'Jaanch ho rahi hai…',
+    created: '{{n}} naye alert mile', none: 'Koi naya alert nahi', unread: 'Naya', open: 'Alerts', error: 'Alerts load nahi ho paye',
+  },
+  integrations: {
+    title: 'Integrations', subtitle: 'Awaaz aur AI ke liye kaun si service chal rahi hai.', mode: 'Mode', test: 'Jaanchein', testing: 'Jaanch ho rahi hai…', budget: 'Aaj ki AI limit', issues: 'Dhyaan dein', budgetReached: 'Aaj ki AI limit poori ho gayi. Kal dobara try karein.',
+    status: { MOCK: 'MOCK (AWS ko kuch nahi bheja ja raha)', CONFIGURED_UNVERIFIED: 'Set hai, par jaanch nahi hui', VERIFIED: 'Jaanch kamyab', FAILED: 'Jaanch fail' },
+    services: { stt: 'Awaaz → text (Transcribe)', llm: 'Samajhne wala AI (Bedrock)', tts: 'Text → awaaz (Polly)', queue: 'Scheduled jobs (SQS)' },
+    note: 'MOCK ka matlab hai AWS se koi connection nahi. Sirf "Jaanch kamyab" ka matlab hai ki asli call chali.', lastCheck: 'Aakhri jaanch',
+  },
+};

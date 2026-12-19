@@ -1,0 +1,15 @@
+-- Run ONCE by a database administrator (Neon console / owner role), NOT by the application and NOT by Prisma.
+-- Replace the placeholder passwords with generated secrets from your secret store; never commit real ones.
+-- Two roles: the migration role owns the schema; the runtime role (used by DATABASE_URL on Render) is least-privilege.
+-- CREATE ROLE sarathi_app LOGIN PASSWORD '<generate-and-store-securely>';
+-- GRANT CONNECT ON DATABASE <dbname> TO sarathi_app;
+-- GRANT USAGE ON SCHEMA public TO sarathi_app;
+-- GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO sarathi_app;
+-- REVOKE UPDATE, DELETE, TRUNCATE ON "AuditLog" FROM sarathi_app;      -- append-only (defence in depth; trigger also blocks it)
+-- REVOKE DELETE, TRUNCATE ON "AuditChainHead" FROM sarathi_app;
+-- REVOKE TRUNCATE ON ALL TABLES IN SCHEMA public FROM sarathi_app;
+-- GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO sarathi_app;
+-- ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO sarathi_app;
+-- Then run `prisma migrate deploy` with the MIGRATION role's URL (DIRECT_URL), and run the API with sarathi_app's URL.
+-- NOTE: default privileges above would re-grant UPDATE/DELETE on future tables; re-run the two REVOKE lines after
+-- any migration that adds audit-like tables.

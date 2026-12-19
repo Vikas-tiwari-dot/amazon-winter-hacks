@@ -1,0 +1,46 @@
+export default {
+  hero: { a: 'Hello,', accent: 'Speak', b: 'and the accounts are done', quick: 'Quick actions', history: 'Recent activity', seeAll: 'See all' },
+  app: { name: 'SARATHI Voice', tagline: 'Speak, and the accounts are done.' },
+  nav: { dashboard: 'Home', voice: 'Voice', sales: 'Sales', expenses: 'Expenses', udhaar: 'Udhaar', inventory: 'Stock', reports: 'Reports', customers: 'Customers', settings: 'Settings', more: 'More' },
+  common: {
+    save: 'Save', cancel: 'Cancel', confirm: 'Confirm', delete: 'Delete', edit: 'Edit', add: 'Add', search: 'Search', retry: 'Try again',
+    loading: 'Loading…', close: 'Close', yes: 'Yes', no: 'No', next: 'Next', back: 'Back', skip: 'Skip for now', done: 'Done', logout: 'Log out',
+    demo: 'Demo data', all: 'All', date: 'Date', amount: 'Amount', note: 'Note', name: 'Name', phone: 'Phone', export: 'Export', share: 'Share',
+    copy: 'Copy', copied: 'Copied', undo: 'Undo', archive: 'Archive', status: 'Status', optional: 'optional', noResults: 'Nothing found.',
+  },
+  dash: {
+    todaySales: "Today's sales", todayExpenses: "Today's expenses", estProfit: 'Estimated profit', outstanding: 'Total udhaar pending', repayments: 'Repayments today',
+    txCount: 'Transactions today', items: 'Inventory items', lowStock: 'Low stock', chart: 'Sales vs expenses', recent: 'Recent transactions',
+    topCustomers: 'Top udhaar customers', overdue: 'Overdue udhaar', speak: 'Read today’s summary aloud', bolo: 'Speak', emptyTitle: 'No records yet',
+    emptyBody: 'Tap the mic and say "Aaj 500 rupaye ki sale hui".', profitNote: 'Estimated from recorded sales and expenses. Not exact accounting profit.',
+  },
+  voice: {
+    title: 'Voice assistant', tapToSpeak: 'Tap and speak', listening: 'Listening…', processing: 'Understanding…', executing: 'Saving…',
+    states: { idle: 'Ready', listening: 'Listening', processing: 'Processing', awaiting_confirmation: 'Waiting for your confirmation', executing: 'Executing action', completed: 'Completed', error: 'Error' },
+    greeting: 'Yes, tell me what to do.', typeInstead: 'Type instead', typePlaceholder: 'e.g. Ramesh ko 500 rupaye udhaar diya', send: 'Send',
+    transcript: 'What I heard', editTranscript: 'Edit and send again', confirmQ: 'Please confirm', confirmBtn: 'Confirm', cancelBtn: 'Cancel', editBtn: 'Change',
+    typeAmountAgain: 'Large amount: type the amount again to confirm', duplicateWarn: 'The same action was done a minute ago.', doItAnyway: 'Do it anyway',
+    expiresIn: 'Expires in', expired: 'This action expired. Please say it again.', repeat: 'Repeat last answer', mute: 'Mute replies', unmute: 'Unmute replies',
+    help: 'Example commands', speed: 'Speech speed', language: 'Language', history: 'Conversation', handsFree: 'Hands-free mode', handsFreeHint: 'Keeps listening until you say "bas".',
+    unsupported: 'This browser cannot listen to speech. Use the text box instead.', notice: 'Speech recognition accuracy depends on your browser, device, language and background noise. Always check the card before confirming.',
+    micDenied: 'Microphone permission was denied. Allow it in the browser settings, or type instead.', noSpeech: 'I could not hear anything. Please try again.',
+    offlineDraft: 'You are offline. Saved as a draft — nothing was recorded.', drafts: 'Saved drafts (not recorded yet)', sendDraft: 'Send now', discard: 'Discard',
+    chooseCustomer: 'Choose the customer', createNew: 'Create new', failedTwice: 'Having trouble? Type your command instead.',
+  },
+  settings: { title: 'Settings' },
+  advisor: {
+    title: 'AI Advisor', subtitle: 'Ask about your business. Answers come only from your real records.', placeholder: 'For example: How much did I sell today?',
+    ask: 'Ask', asking: 'Checking…', suggestions: 'You can ask', verified: 'Verified from your records', asOf: 'Data as of', rows: 'records', tool: 'Check',
+    speak: 'Read aloud', mic: 'Ask by voice', listening: 'Listening…', empty: 'Ask about sales, expenses, udhaar or stock.', errorTitle: 'Could not get an answer', readOnly: 'The advisor is read-only: it never saves or changes anything.', notGrounded: 'Some numbers in this answer could not be verified.',
+  },
+  notifications: {
+    title: 'Alerts', subtitle: 'Low stock, overdue udhaar, unusual spending and daily summaries.', empty: 'No alerts right now.', markAll: 'Mark all as read', runChecks: 'Run checks now', running: 'Checking…',
+    created: '{{n}} new alerts found', none: 'No new alerts', unread: 'New', open: 'Alerts', error: 'Could not load alerts',
+  },
+  integrations: {
+    title: 'Integrations', subtitle: 'Which speech and AI services are running.', mode: 'Mode', test: 'Test', testing: 'Testing…', budget: "Today's AI usage", issues: 'Attention', budgetReached: "Today's AI limit has been reached. Try again tomorrow.",
+    status: { MOCK: 'MOCK (nothing is sent to AWS)', CONFIGURED_UNVERIFIED: 'Configured, not yet verified', VERIFIED: 'Verified with a real call', FAILED: 'Test failed' },
+    services: { stt: 'Speech → text (Transcribe)', llm: 'Understanding AI (Bedrock)', tts: 'Text → speech (Polly)', queue: 'Scheduled jobs (SQS)' },
+    note: 'MOCK means there is no connection to AWS. Only "Verified" means a real call succeeded.', lastCheck: 'Last check',
+  },
+};

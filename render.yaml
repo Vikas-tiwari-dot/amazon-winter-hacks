@@ -1,0 +1,30 @@
+# Render blueprint for the API. Create the database on Neon (or Render) and paste its URL as DATABASE_URL.
+services:
+  - type: web
+    name: sarathi-api
+    runtime: node
+    rootDir: server
+    plan: free
+    buildCommand: npm ci && npx prisma generate
+    # needs prisma/migrations to be committed (see README "Create the first migration")
+    startCommand: npx prisma migrate deploy && node src/server.js
+    healthCheckPath: /api/health
+    envVars:
+      - { key: NODE_ENV, value: production }
+      - { key: DATABASE_URL, sync: false }
+      - { key: CORS_ORIGINS, sync: false }          # e.g. https://sarathi-voice.vercel.app
+      - { key: JWT_ACCESS_SECRET, generateValue: true }
+      - { key: JWT_REFRESH_SECRET, generateValue: true }
+      # --- SARATHI 2.0 safety layer (see docs/DEPLOYMENT.md). BACK UP these two secrets: losing AUDIT_HMAC_SECRET makes the
+      # existing audit chain unverifiable. Render generates them once; they are not regenerated on redeploy.
+      - { key: APPROVAL_HMAC_SECRET, generateValue: true }
+      - { key: AUDIT_HMAC_SECRET, generateValue: true }
+      # Rollout modes: keep 'log' until old clients are gone, then flip to 'enforce' (docs/DEPLOYMENT.md, step 8).
+      - { key: IDEMPOTENCY_MODE, value: log }
+      - { key: APPROVAL_HASH_MODE, value: log }
+      # Keep 'log' until `npm run audit:genesis` has been run once, then set 'enforce'.
+      - { key: AUDIT_CHAIN_MODE, value: log }
+      - { key: RBAC_MODE, value: enforce }
+      - { key: DELETION_GRACE_DAYS, value: "30" }
+      - { key: GROQ_API_KEY, sync: false }
+      - { key: GROQ_MODEL, sync: false }

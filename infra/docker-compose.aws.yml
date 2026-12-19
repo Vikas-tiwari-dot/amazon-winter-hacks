@@ -1,0 +1,22 @@
+# Runs on the EC2 instance created by infra/template.yaml. The database is Amazon RDS (not a container) and every secret
+# comes from /opt/sarathi/.env, which the instance writes from AWS Secrets Manager at boot (never committed).
+services:
+  api:
+    build: ../server
+    env_file: /opt/sarathi/.env
+    expose: ["4000"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 90s
+    logging: { driver: awslogs, options: { awslogs-region: "${AWS_REGION}", awslogs-group: "${APP_LOG_GROUP}", awslogs-stream: api } }
+    restart: unless-stopped
+  web:
+    build: ../client
+    depends_on:
+      api: { condition: service_healthy }
+    ports: ["80:80"]
+    logging: { driver: awslogs, options: { awslogs-region: "${AWS_REGION}", awslogs-group: "${APP_LOG_GROUP}", awslogs-stream: web } }
+    restart: unless-stopped

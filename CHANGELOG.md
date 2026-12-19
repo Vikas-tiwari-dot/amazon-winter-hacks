@@ -1,0 +1,9 @@
+# Changelog
+
+## AI + AWS integration phase (unreleased)
+Added: LOCAL_MOCK/AWS integration layer (Transcribe streaming, Bedrock, Polly, SQS adapters with retries, timeouts, error mapping, honest status), server-speech recognizer and Polly playback with automatic browser fallback, confidence-aware clarification, read-only AI advisor (9 verified tools, Hindi/Hinglish/English), proactive alerts with DB-enforced deduplication, idempotent hourly job runner with HMAC-authenticated internal endpoint, local scheduler, AI usage log and daily budget, Advisor/Alerts/Integrations screens and alerts bell, CloudFormation/SAM stack (EC2, RDS, CloudFront, KMS, Secrets Manager, EventBridge Scheduler, SQS+DLQ, Lambda worker, alarms), schema/migration consistency checker, template validator, AWS credentials/deployment/API/limitations docs, PRE_EVENT_NOTICE.
+
+## SARATHI 2.0 safety layer (unreleased)
+Added: five-role RBAC (BusinessMembership), hash-bound approvals (HMAC over canonical intent), Safe Write Gateway (advisory lock, kill switches, post-write verification), HMAC-chained append-only audit + SecurityEvent, idempotency for every mutation, voice approval rules (confidence, cap), step-up password for very large amounts, staff ceiling, credit-limit BLOCK mode, soft-delete account lifecycle, Team and Safety screens, operator scripts, agent contract validator, additive migrations with rollback files, deployment + recovery docs, unit/integration/e2e tests.
+Changed (see docs/COMPATIBILITY.md): edit supersedes, repeated confirm replays, account deletion is soft, spoken "haan" is stricter.
+Fixed: concurrent repayments could both pass the "exceeds balance" check (no lock); demo clear wrote audit rows outside the audit service; settings changes were unaudited; `understand` idempotency key reuse returned the previous card even for a different request.
