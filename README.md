@@ -234,3 +234,7 @@ cd server && npm test && npm run test:unit         # integration + vitest suites
 cd client && npm test && npm run build && npx playwright test
 ```
 New screens: **AI Advisor**, **Alerts** (bell in the header), **Integrations** (owner/manager), plus Team and Safety. Pre-event notice: `PRE_EVENT_NOTICE.md`.
+## Team Twin Sparks
+
+- Vikas Tiwari — Team Lead
+- Yashi Verma — Team Member
